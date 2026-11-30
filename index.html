@@ -795,6 +795,11 @@
  <div style="display: flex; gap: 0.75rem;" id="fs-session-actions"></div>
  </div>
 
+ <div class="card" id="fs-homework-card" style="background: #fffbeb; border: 1px solid #fde68a; padding: 1.75rem;">
+ <h3 style="font-size: 1.15rem; font-weight: bold; color: #92400e; margin-bottom: 0.75rem; text-transform: uppercase;">📚 Travail à faire / Devoirs</h3>
+ <div id="fs-session-homework" style="font-size: 1.25rem; color: #78350f; font-weight: 600; white-space: pre-line;">Aucun devoir enregistré.</div>
+ </div>
+
  <div class="card" style="background: #ffffff; padding: 2rem; border-left: 8px solid var(--primary-light);">
  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; flex-wrap: wrap; gap: 0.5rem;">
  <h3 style="font-size: 1.25rem; font-weight: bold; color: var(--primary-light); text-transform: uppercase;">📖 Déroulé & Contenu du cours</h3>
@@ -803,10 +808,6 @@
  <div id="fs-session-content" style="font-size: 1.35rem; line-height: 1.8; color: var(--text);">Aucun contenu renseigné.</div>
  </div>
 
- <div class="card" style="background: #fffbeb; border: 1px solid #fde68a; padding: 1.75rem;">
- <h3 style="font-size: 1.15rem; font-weight: bold; color: #92400e; margin-bottom: 0.75rem; text-transform: uppercase;">📚 Travail à faire / Devoirs</h3>
- <div id="fs-session-homework" style="font-size: 1.25rem; color: #78350f; font-weight: 600; white-space: pre-line;">Aucun devoir enregistré.</div>
- </div>
  </div>
  </div>
 
@@ -1516,7 +1517,7 @@
  const nonEmptyLines = s.lines.filter(l => l.text && l.text.trim() !== '');
  if (nonEmptyLines.length > 0) {
  contentHtml = `<div style="font-size:1.05rem; color:var(--text); display:flex; flex-direction:column; gap:0.25rem; margin-top:0.25rem;">` +
- nonEmptyLines.map(l => {
+ nonEmptyLines.slice(0, 4).map(l => {
  const rangeBadge = formatRangeBadge(l);
  return `
  <div style="display:flex; align-items:center; gap:0.4rem; flex-wrap:wrap;">
@@ -1525,7 +1526,8 @@
  ${rangeBadge ? `<span class="badge-subitems">${rangeBadge}</span>` : ''}
  </div>
  `;
- }).join('') + `</div>`;
+ }).join('') +
+ (nonEmptyLines.length > 4 ? `<div style="font-size:0.95rem; color:var(--text-muted); font-weight:600;">… + ${nonEmptyLines.length - 4} autre(s) ligne(s) dans la séance</div>` : '') + `</div>`;
  }
  } else if (s.content) {
  contentHtml = `<div style="font-size:1.05rem; color:var(--text-muted); white-space:pre-line;">${esc(s.content)}</div>`;
@@ -2114,7 +2116,12 @@ const contentContainer = document.getElementById('fs-session-content');
  }).join('');
  } else contentContainer.innerText = s.content || "Aucun contenu.";
 
- document.getElementById('fs-session-homework').innerText = s.homework || "Aucun devoir.";
+ const hwLines = (s.lines || []).filter(l => l.homework && l.text && l.text.trim());
+ const hwFree = (s.homework || '').trim();
+ const hwHtml = hwLines.map(l => { const b = formatRangeBadge(l); return `<div style="display:flex; align-items:center; gap:0.4rem; flex-wrap:wrap;"><span>•</span><span>${esc(l.text)}</span>${b ? `<span class="badge-subitems">${b}</span>` : ''}</div>`; }).join('')
+ + (hwFree ? `<div style="white-space:pre-line; margin-top:${hwLines.length ? '0.6rem' : '0'};">${esc(hwFree)}</div>` : '');
+ document.getElementById('fs-homework-card').style.display = hwHtml ? '' : 'none';
+ document.getElementById('fs-session-homework').innerHTML = hwHtml;
  document.getElementById('fs-session-actions').innerHTML = `
  <button onclick="closeSessionFullscreen(); openEditSessionModal('${s.id}');" class="btn btn-secondary">✏️</button>
  <button onclick="closeSessionFullscreen(); deleteSession('${s.id}');" class="btn btn-danger">🗑</button>
@@ -2296,22 +2303,19 @@ const contentContainer = document.getElementById('fs-session-content');
 
  function importPreviousSessionToAgenda() {
  const prev = findPreviousSessionForForm();
- if (prev) {
- document.getElementById('session-title-input').value = prev.title || '';
- if (prev.lines && Array.isArray(prev.lines) && prev.lines.length > 0) {
- currentModalLines = JSON.parse(JSON.stringify(prev.lines));
- } else if (prev.content) {
- currentModalLines = [{ text: prev.content, checked: false }];
- } else {
- currentModalLines = [{ text: '', checked: false }];
- }
- if (prev.homework) {
- document.getElementById('session-homework').value = prev.homework;
- }
+ if (!prev) { alert("Aucune séance précédente trouvée pour cette classe."); return; }
+ // Ce qui est déjà saisi est conservé : l'import s'ajoute en dessous
+ const titleInput = document.getElementById('session-title-input');
+ if (!titleInput.value.trim()) titleInput.value = prev.title || '';
+ let incoming = [];
+ if (prev.lines && Array.isArray(prev.lines) && prev.lines.length > 0) incoming = JSON.parse(JSON.stringify(prev.lines));
+ else if (prev.content) incoming = [{ text: prev.content, checked: false }];
+ const kept = currentModalLines.filter(l => l.text && l.text.trim());
+ currentModalLines = [...kept, ...incoming];
+ if (!currentModalLines.length) currentModalLines = [{ text: '', checked: false }];
+ const hw = document.getElementById('session-homework');
+ if (prev.homework && !hw.value.trim()) hw.value = prev.homework;
  renderSessionLines(currentModalLines);
- } else {
- alert("Aucune séance précédente trouvée pour cette classe.");
- }
  }
 
  function handleSaveSession(e) {
