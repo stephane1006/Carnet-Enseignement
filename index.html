@@ -1954,13 +1954,11 @@
  }
 
  function formatTextbookPlainText(entry) {
- const parts = [
- `${entry.className} — ${formatDateFullFr(entry.date)}`,
- entry.title || ''
- ];
- if (entry.content) parts.push('\n' + normLines(entry.content).trim());
- if (entry.homework) parts.push('\nDevoirs :\n' + normLines(entry.homework).trim());
- return parts.join('\n');
+     const parts = [];
+     if (entry.title) parts.push(entry.title);
+     if (entry.content) parts.push((parts.length ? '\n' : '') + normLines(entry.content).trim());
+     if (entry.homework) parts.push('\nDevoirs :\n' + normLines(entry.homework).trim());
+     return parts.join('\n');
  }
 
  async function copyTextbookEntry(id, btnEl) {
