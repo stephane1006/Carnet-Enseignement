@@ -1014,7 +1014,8 @@
  <button onclick="closeModal('modal-sync')" class="close-btn">✖</button>
  </div>
  <div style="background-color: #e0e7ff; padding: 1rem; border-radius: 0.5rem; font-size: 1rem; color: #3730a3;">
- 📌 <strong>Emplacement conseillé :</strong> Google Drive > collège Anne Cartier > agenda
+ 📌 <strong>Compte configuré :</strong> srey.travail@gmail.com<br>
+ 📁 <strong>Emplacement conseillé :</strong> Google Drive > collège Anne Cartier > agenda
  </div>
  <div style="background: var(--bg); padding: 1.25rem; border-radius: 0.5rem; border: 1px solid var(--border);">
  <h4 style="font-size: 1.1rem; font-weight: bold; margin-bottom: 0.5rem;">Sauvegarde</h4>
@@ -1034,10 +1035,11 @@
 
  <!-- Script Application -->
  <script>
- const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '\x26amp;', '<': '\x26lt;', '>': '\x26gt;', '"': '\x26quot;', "'": '\x26#39;' }[c]));
+ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&', '<': '<', '>': '>', '"': '"', "'": ''' }[c]));
  const pad2 = n => String(n).padStart(2, '0');
  const toISO = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
  const parseDate = s => { const [y, m, d] = String(s).split('-').map(Number); return new Date(y, m - 1, d); };
+ const normLines = s => String(s ?? '').replace(/\r\n?/g, '\n');
 
  const STANDARD_TIMES = [
  "8h15-9h10", "9h10-10h05", "10h20-11h15", "11h15-12h10",
@@ -1157,13 +1159,19 @@
  scheduleSync();
  }
 
-  // ===== Synchronisation Google Drive (dossier privé de l'application) + hors ligne =====
+ // ===== Synchronisation Google Drive (dossier privé de l'application) + hors ligne =====
  const GOOGLE_CLIENT_ID = '260210286502-kfqbjge0qsvegl21rdp6q016pn9bh559.apps.googleusercontent.com';
+ const GOOGLE_ACCOUNT = 'srey.travail@gmail.com';
  const DRIVE_FILE = 'agenda.json';
  const DATA_KEY = 'stephane_teacher_app_data';
  const COLS = ['classes', 'sessions', 'textbook', 'milestones'];
  let driveToken = null, tokenExp = 0, tokenClient = null, syncing = false, syncAgain = false, syncTimer = null;
- try { const t = JSON.parse(localStorage.getItem('agenda_tok') || 'null'); if (t && t.exp > Date.now()) { driveToken = t.tok; tokenExp = t.exp; } } catch (e) {}
+ try {
+ if (!localStorage.getItem('agenda_google_hint')) localStorage.setItem('agenda_google_hint', GOOGLE_ACCOUNT);
+ if (!localStorage.getItem('agenda_sync_on')) localStorage.setItem('agenda_sync_on', '1');
+ const t = JSON.parse(localStorage.getItem('agenda_tok') || 'null');
+ if (t && t.exp > Date.now()) { driveToken = t.tok; tokenExp = t.exp; }
+ } catch (e) {}
 
  function persistLocal() { try { localStorage.setItem(DATA_KEY, JSON.stringify(appData)); } catch (e) {} }
  const sigOf = it => { const { updatedAt, ...r } = it; return JSON.stringify(r); };
@@ -1208,7 +1216,7 @@
  }
 
  async function drive(path, opts = {}, upload = false) {
- const base = upload ? 'https://www.googleapis.com/upload/drive/v3/' : 'https://www.googleapis.com/drive/v3/';
+ const base = 'https://www.googleapis.com/drive/v3/';
  const r = await fetch(base + path, { ...opts, headers: { Authorization: 'Bearer ' + driveToken, ...(opts.headers || {}) } });
  if (r.status === 401) { driveToken = null; localStorage.removeItem('agenda_tok'); throw new Error('auth'); }
  if (!r.ok) throw new Error('drive ' + r.status);
@@ -1251,14 +1259,20 @@
  client_id: GOOGLE_CLIENT_ID,
  scope: 'https://www.googleapis.com/auth/drive.appdata',
  callback: r => {
- if (r && r.access_token) { driveToken = r.access_token; tokenExp = Date.now() + (r.expires_in - 60) * 1000; localStorage.setItem('agenda_sync_on', '1'); localStorage.setItem('agenda_tok', JSON.stringify({ tok: driveToken, exp: tokenExp })); syncNow(); }
- else setBadge('login');
+ if (r && r.access_token) {
+ driveToken = r.access_token;
+ tokenExp = Date.now() + (r.expires_in - 60) * 1000;
+ localStorage.setItem('agenda_sync_on', '1');
+ localStorage.setItem('agenda_google_hint', GOOGLE_ACCOUNT);
+ localStorage.setItem('agenda_tok', JSON.stringify({ tok: driveToken, exp: tokenExp }));
+ syncNow();
+ } else setBadge('login');
  },
  error_callback: () => setBadge('login')
  });
  if (driveToken && Date.now() < tokenExp) syncNow(); else ensureToken();
  }
- const hintOpt = () => { const h = localStorage.getItem('agenda_google_hint'); return h ? { hint: h } : {}; };
+ const hintOpt = () => ({ hint: localStorage.getItem('agenda_google_hint') || GOOGLE_ACCOUNT, login_hint: GOOGLE_ACCOUNT });
  async function reachable() {
  if (!navigator.onLine) return false;
  try {
@@ -1270,24 +1284,26 @@
  async function ensureToken() {
  if (!tokenClient) return setBadge(navigator.onLine ? 'login' : 'offline');
  if (!(await reachable())) return setBadge('offline');
- if (localStorage.getItem('agenda_sync_on')) tokenClient.requestAccessToken({ prompt: '', ...hintOpt() });
- else setBadge('login');
+ tokenClient.requestAccessToken({ prompt: '', ...hintOpt() });
  }
  function badgeClick() {
  if (!tokenClient) return alert("Connexion Google indisponible (hors ligne ?).");
  if (driveToken && Date.now() < tokenExp) return syncNow();
- if (!localStorage.getItem('agenda_google_hint')) {
- const h = (prompt("Adresse Google à utiliser pour la synchronisation (elle sera mémorisée) :") || '').trim().toLowerCase();
- if (h.includes('@')) localStorage.setItem('agenda_google_hint', h);
- }
+ localStorage.setItem('agenda_google_hint', GOOGLE_ACCOUNT);
  tokenClient.requestAccessToken({ prompt: localStorage.getItem('agenda_sync_on') ? '' : 'consent', ...hintOpt() });
  }
  function setBadge(state) {
  const b = document.getElementById('sync-badge');
  if (!b || !state) return;
  const t = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
- b.textContent = { login: '☁️ Toucher pour synchroniser', sync: '🔄 Synchronisation…', pending: '☁️ Modifications à envoyer…',
- ok: '☁️ Synchronisé ' + t, offline: '📴 Hors ligne · envoi au retour du réseau', error: '⚠️ Erreur · toucher pour réessayer' }[state];
+ b.textContent = {
+ login: '☁️ Toucher pour synchroniser (' + GOOGLE_ACCOUNT + ')',
+ sync: '🔄 Synchronisation…',
+ pending: '☁️ Modifications à envoyer…',
+ ok: '☁️ Synchronisé ' + t,
+ offline: '📴 Hors ligne · envoi au retour du réseau',
+ error: '⚠️ Erreur · toucher pour réessayer'
+ }[state];
  }
 
  // Une autre fenêtre/onglet a modifié les données : on les recharge au lieu de les écraser
@@ -1299,7 +1315,6 @@
  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncNow(); });
  setInterval(syncNow, 5 * 60 * 1000);
  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-
 
  function resetAllApplicationData() {
  if (confirm("Attention cela va supprimer toutes les données !")) {
@@ -1938,6 +1953,44 @@
  switchTab('agenda');
  }
 
+ function formatTextbookPlainText(entry) {
+ const parts = [
+ `${entry.className} — ${formatDateFullFr(entry.date)}`,
+ entry.title || ''
+ ];
+ if (entry.content) parts.push('\n' + normLines(entry.content).trim());
+ if (entry.homework) parts.push('\nDevoirs :\n' + normLines(entry.homework).trim());
+ return parts.join('\n');
+ }
+
+ async function copyTextbookEntry(id, btnEl) {
+ const entry = (appData.textbook || []).find(e => e.id === id);
+ if (!entry) return;
+ const text = formatTextbookPlainText(entry);
+ let ok = false;
+ try {
+ if (navigator.clipboard && navigator.clipboard.writeText) {
+ await navigator.clipboard.writeText(text);
+ ok = true;
+ }
+ } catch (e) {}
+ if (!ok) {
+ const ta = document.createElement('textarea');
+ ta.value = text;
+ ta.setAttribute('readonly', '');
+ ta.style.cssText = 'position:fixed;left:-9999px;white-space:pre;';
+ document.body.appendChild(ta);
+ ta.select();
+ ok = document.execCommand('copy');
+ ta.remove();
+ }
+ if (btnEl) {
+ const prev = btnEl.textContent;
+ btnEl.textContent = ok ? '✓ Copié' : '⚠️ Échec';
+ setTimeout(() => { btnEl.textContent = prev; }, 1600);
+ }
+ }
+
  function renderTextbook() {
  const tabsContainer = document.getElementById('textbook-class-tabs');
  const sessionsContainer = document.getElementById('textbook-sessions-container');
@@ -1952,16 +2005,17 @@
  const classEntries = (appData.textbook || []).filter(e => e.className === activeTextbookClass).sort((a, b) => new Date(b.date) - new Date(a.date));
  sessionsContainer.innerHTML = classEntries.length ? classEntries.map(e => `
  <div class="card" style="background:#ffffff; border-left: 6px solid var(--primary-light); padding:1.25rem; display:flex; flex-direction:column; gap:0.75rem;">
- <div style="display:flex; justify-content:space-between; align-items:center;">
+ <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
  <div style="font-weight:bold; color:var(--primary); font-size:1.15rem;">📅 ${formatDateFullFr(e.date)}</div>
- <div class="no-print">
+ <div class="no-print" style="display:flex; gap:0.35rem; flex-wrap:wrap;">
+ <button onclick="copyTextbookEntry('${e.id}', this)" class="btn btn-secondary btn-sm" title="Copier avec sauts de ligne conservés">📋 Copier</button>
  <button onclick="openEditTextbookModal('${e.id}')" class="btn btn-secondary btn-sm">✏️</button>
  <button onclick="deleteTextbookEntry('${e.id}')" class="btn btn-danger btn-sm">🗑</button>
  </div>
  </div>
  <h4 style="font-size:1.25rem; font-weight:bold;">${esc(e.title)}</h4>
- <div style="white-space: pre-line;">${esc(e.content)}</div>
- ${e.homework ? `<div style="background:#fffbeb; padding:0.75rem; border-radius:0.375rem; color:#78350f;"><strong>Devoirs :</strong> ${esc(e.homework)}</div>` : ''}
+ <div style="white-space: pre-line;">${esc(normLines(e.content))}</div>
+ ${e.homework ? `<div style="background:#fffbeb; padding:0.75rem; border-radius:0.375rem; color:#78350f; white-space: pre-line;"><strong>Devoirs :</strong> ${esc(normLines(e.homework))}</div>` : ''}
  </div>
  `).join('') : '<p style="color:var(--text-muted); text-align:center; padding:2rem;">Aucune entrée.</p>';
  }
@@ -1985,7 +2039,7 @@
  .filter(e => (cls === 'ALL' || e.className === cls) && (!start || e.date >= start) && (!end || e.date <= end))
  .sort((a, b) => a.date.localeCompare(b.date));
  if (!entries.length) return alert("Aucune entrée.");
- const nl = t => esc(t).replace(/\n/g, '<br>');
+ const nl = t => esc(normLines(t)).replace(/\n/g, '<br>');
  const body = entries.map(e =>
  `<h3>${esc(e.className)} - ${esc(formatDateFullFr(e.date))}</h3><p><b>${esc(e.title)}</b></p><p>${nl(e.content || '')}</p>` +
  (withHw && e.homework ? `<p><i>Devoirs : ${nl(e.homework)}</i></p>` : '')
@@ -2032,7 +2086,7 @@
  document.getElementById('textbook-date').value = getTodayDateStr();
  document.getElementById('textbook-title').value = '';
  document.getElementById('textbook-content').value = '';
-  updateAgendaPreviewInTextbookModal();
+ updateAgendaPreviewInTextbookModal();
  document.getElementById('modal-textbook').classList.add('open');
  }
 
@@ -2044,21 +2098,22 @@
  document.getElementById('textbook-date').value = entry.date;
  document.getElementById('textbook-class').value = entry.className;
  document.getElementById('textbook-title').value = entry.title;
- document.getElementById('textbook-content').value = entry.content || '';
-  updateAgendaPreviewInTextbookModal();
+ document.getElementById('textbook-content').value = normLines(entry.content || '');
+ updateAgendaPreviewInTextbookModal();
  document.getElementById('modal-textbook').classList.add('open');
  }
 
  function handleSaveTextbookEntry(e) {
  e.preventDefault();
  const id = document.getElementById('textbook-id').value;
+ const existing = id ? (appData.textbook || []).find(x => x.id === id) : null;
  const obj = {
  id: id || ('tb_' + Date.now()),
  date: document.getElementById('textbook-date').value,
  className: document.getElementById('textbook-class').value,
  title: document.getElementById('textbook-title').value,
- content: document.getElementById('textbook-content').value,
- homework: (id && (appData.textbook || []).find(x => x.id === id) || {}).homework || ''
+ content: normLines(document.getElementById('textbook-content').value),
+ homework: (existing && existing.homework) || ''
  };
  if (!appData.textbook) appData.textbook = [];
  if (id) {
@@ -2086,7 +2141,7 @@
  document.getElementById('fs-session-date-time').innerText = `📅 ${formatDateFullFr(s.date)} — ⏱ ${s.time}`;
  document.getElementById('fs-session-title').innerText = s.title;
  
-const contentContainer = document.getElementById('fs-session-content');
+ const contentContainer = document.getElementById('fs-session-content');
  if (s.lines && s.lines.length) {
  contentContainer.innerHTML = s.lines.map((l, idx) => {
  const expanded = expandRangeItems(l.rangeStart, l.rangeEnd);
