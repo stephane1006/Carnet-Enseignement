@@ -1272,7 +1272,7 @@
  });
  if (driveToken && Date.now() < tokenExp) syncNow(); else ensureToken();
  }
- const hintOpt = () => ({ hint: localStorage.getItem('agenda_google_hint') || GOOGLE_ACCOUNT, login_hint: GOOGLE_ACCOUNT });
+ const hintOpt = () => ({ hint: localStorage.getItem('agenda_google_hint') || GOOGLE_ACCOUNT });
  async function reachable() {
  if (!navigator.onLine) return false;
  try {
@@ -1956,7 +1956,7 @@
  function formatTextbookPlainText(entry) {
      const parts = [];
      if (entry.title) parts.push(entry.title);
-     if (entry.content) parts.push((parts.length ? '\n' : '') + normLines(entry.content).trim());
+     if (entry.content) parts.push(normLines(entry.content).trim());
      if (entry.homework) parts.push('\nDevoirs :\n' + normLines(entry.homework).trim());
      return parts.join('\n');
  }
